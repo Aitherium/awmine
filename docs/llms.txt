@@ -7,7 +7,7 @@ Every agent session leaves a transcript, and almost every transcript is thrown a
 ## Install
 
 ```
-pip install git+https://github.com/Aitherium/awmine.git
+pip install awmine
 ```
 
 ## In Claude Code
@@ -22,7 +22,6 @@ Point it at one transcript directory and read back what those sessions learned, 
 
 - [awtoll](https://aitherium.github.io/awtoll/) — What every tool call costs you in context, measured from your own transcripts.
 - [awm](https://aitherium.github.io/awm/) — A portable, scoped agent memory.
-- [awdata](https://aitherium.github.io/awdata/) — Open labelled corpora you can train and measure against, with the code that built them.
 - [awdecide](https://aitherium.github.io/awdecide/) — One typed-decision contract -- choice / score / bool with a probability -- over a ladder of backends you already run (rules, tiny local models, an LLM's logprobs), fail-closed, with a Brier ledger that resolves every decision against its outcome.
 - [awskills](https://aitherium.github.io/awskills/) — Portable agent skills — self-contained procedures an agent loads on demand.
 - [awrise](https://aitherium.github.io/awrise/) — Wake an agent on a schedule, let it do one thing, and put it back to sleep.
