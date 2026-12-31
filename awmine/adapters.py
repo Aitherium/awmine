@@ -375,8 +375,9 @@ def _codex_output(ts: Any, p: Dict[str, Any]) -> Dict[str, Any]:
             out = p.get("output")  # plain text that happens to start with a brace
     if isinstance(out, dict):
         meta = out.get("metadata") if isinstance(out.get("metadata"), dict) else {}
-        if isinstance(meta.get("exit_code"), int):
-            exit_code = meta["exit_code"]
+        raw_ec = meta.get("exit_code")
+        if isinstance(raw_ec, int) and not isinstance(raw_ec, bool):
+            exit_code = raw_ec
         text = str(out.get("output") or out.get("content") or "")
     else:
         text = out if isinstance(out, str) else _texts(out)
@@ -495,7 +496,12 @@ def _antigravity(rec: Dict[str, Any]) -> Dict[str, Any]:
     t = rec.get("type")
     idx = rec.get("step_index")
     if t == "CHECKPOINT":
-        return {"type": "system", "subtype": "compact_boundary", "parentUuid": None, "timestamp": ts}
+        return {
+            "type": "system",
+            "subtype": "compact_boundary",
+            "parentUuid": None,
+            "timestamp": ts,
+        }
     if t == "SYSTEM_MESSAGE":
         return _meta({"timestamp": ts}, "antigravity")
     if t == "ERROR_MESSAGE":
@@ -556,7 +562,10 @@ def _antigravity(rec: Dict[str, Any]) -> Dict[str, Any]:
         err_field = rec.get("error")
         m = _EXIT_CODE.search(text[:600])
         exit_code = int(m.group(1)) if m else None
-        denial = "hook" if _AGY_HOOK_DENIED.search(text[:600]) or _AGY_HOOK_DENIED.search(str(err_field or "")) else None
+        hook_denied = _AGY_HOOK_DENIED.search(text[:600]) or _AGY_HOOK_DENIED.search(
+            str(err_field or "")
+        )
+        denial = "hook" if hook_denied else None
         is_err = (
             bool(err_field)
             or (exit_code is not None and exit_code != 0)
@@ -582,12 +591,17 @@ def _antigravity(rec: Dict[str, Any]) -> Dict[str, Any]:
 def _epoch_iso(ts: Any) -> str:
     if isinstance(ts, str):
         return ts
-    if isinstance(ts, (int, float)) and ts > 0:
+    if isinstance(ts, (int, float)) and not isinstance(ts, bool) and ts > 0:
         try:
-            return _dt.datetime.fromtimestamp(float(ts), tz=_dt.timezone.utc).isoformat().replace("+00:00", "Z")
+            iso = _dt.datetime.fromtimestamp(float(ts), tz=_dt.timezone.utc).isoformat()
+            return iso.replace("+00:00", "Z")
         except (OSError, OverflowError, ValueError):
             return ""
     return ""
+
+
+def _nonzero_exit_code(val: Any) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool) and val != 0
 
 
 def _awsh(rec: Dict[str, Any]) -> Dict[str, Any]:
@@ -608,24 +622,30 @@ def _awsh(rec: Dict[str, Any]) -> Dict[str, Any]:
         return _prompt(ts, "awsh", f"awsh-turn-{seq}", text)
     if kind in ("tool.use", "tool.call"):
         name = str(rec.get("tool") or data.get("name") or "unknown")
-        inp = data.get("input") if isinstance(data.get("input"), dict) else (
-            data.get("args") if isinstance(data.get("args"), dict) else {}
+        inp = (
+            data.get("input")
+            if isinstance(data.get("input"), dict)
+            else (data.get("args") if isinstance(data.get("args"), dict) else {})
         )
         if name.lower() in ANTIGRAVITY_SHELL_TOOLS or name.lower() in CODEX_SHELL_TOOLS:
-            name, inp = SHELL_TOOL, _shell_input(inp.get("command", inp.get("CommandLine", rec.get("text"))))
+            cmd = inp.get("command", inp.get("CommandLine", rec.get("text")))
+            name, inp = SHELL_TOOL, _shell_input(cmd)
         tid = str(rec.get("tool_use_id") or f"awsh-call-{seq}")
-        return _assistant(ts, "awsh", f"awsh-call-{seq}", [{"type": "tool_use", "id": tid, "name": name, "input": inp}])
+        block = {"type": "tool_use", "id": tid, "name": name, "input": inp}
+        return _assistant(ts, "awsh", f"awsh-call-{seq}", [block])
     if kind == "tool.result":
         tid = str(rec.get("tool_use_id") or FIFO_TOOL_ID)
         text = str(rec.get("text") or data.get("output") or "")
-        is_err = bool(data.get("is_error")) or (isinstance(data.get("exit_code"), int) and data["exit_code"] != 0)
+        is_err = bool(data.get("is_error")) or _nonzero_exit_code(data.get("exit_code"))
         return _tool_result(ts, "awsh", tid, text, is_err)
     if kind == "turn.completed":
-        is_err = bool(data.get("is_error")) or (isinstance(data.get("exit_code"), int) and data["exit_code"] != 0)
+        is_err = bool(data.get("is_error")) or _nonzero_exit_code(data.get("exit_code"))
         text = str(rec.get("text") or "").strip()
         blocks = [{"type": "text", "text": text}] if text else []
         if is_err or blocks:
-            return _assistant(ts, "awsh", f"awsh-end-{seq}", blocks, end_turn=bool(blocks), error=is_err)
+            return _assistant(
+                ts, "awsh", f"awsh-end-{seq}", blocks, end_turn=bool(blocks), error=is_err
+            )
         return _meta({"timestamp": ts}, "awsh")
     if kind == "error":
         return _assistant(ts, "awsh", f"awsh-err-{seq}", [], error=True)

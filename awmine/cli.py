@@ -1136,6 +1136,8 @@ def post_teach(
     url_base: str, token: str, row: Dict[str, Any], timeout: float = 3.0
 ) -> Optional[Dict[str, Any]]:
     """POST one teach row to /decide/outcome. Any failure -> None, never raises."""
+    if not str(url_base or "").strip().startswith(("http://", "https://")):
+        return None
     payload = {
         "domain": "decide." + str(row["fork"])
         if not str(row["fork"]).startswith("decide.")
@@ -1154,7 +1156,7 @@ def post_teach(
             },
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - operator-set URL
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - scheme checked above
             body = resp.read().decode("utf-8", "replace")
             try:
                 return json.loads(body) if body else {}
@@ -1204,7 +1206,7 @@ def export_skills(store: Store, awskills_form: bool, top: int = SKILLS_TOP) -> D
         name = str(p["skill_name"])
         used[name] = used.get(name, 0) + 1
         if used[name] > 1:
-            name = f"{name}-{p['id'].split(':')[1][:6]}"
+            name = f"{name}-{str(p['id']).split(':')[-1][:6]}"
         steps = list(p["steps"])
         desc = (
             f"Measured procedure: {' -> '.join(steps)}. "
@@ -1451,7 +1453,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             # exactly this key. A receipt that records everything except whether
             # the run passed is a receipt nobody can act on.
             summary["exit_code"] = code
-            red, _ = redact_row(summary, load_denylist(out_dir))
+            red, _ = redact_row(summary, load_denylist(out_dir, tuple(args.deny)))
             atomic_write_bytes(
                 out_dir / "last_run.json", json.dumps(red, default=str).encode("utf-8")
             )
