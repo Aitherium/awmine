@@ -294,7 +294,10 @@ def _antigravity(root: Path, conv_id: str = "conv-agy-0001") -> Path:
     recs = [
         {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE",
          "created_at": T.format(0),
-         "content": "<USER_REQUEST>\nrun pytest on the package\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nnow\n</ADDITIONAL_METADATA>"},
+         "content": (
+             "<USER_REQUEST>\nrun pytest on the package\n</USER_REQUEST>\n"
+             "<ADDITIONAL_METADATA>\nnow\n</ADDITIONAL_METADATA>"
+         )},
         {"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
          "created_at": T.format(1), "model": "gemini-4-neon-high",
          "input_tokens": 500, "cache_read_tokens": 200, "output_tokens": 40,
@@ -322,7 +325,10 @@ def _antigravity(root: Path, conv_id: str = "conv-agy-0001") -> Path:
     _write(logdir / "transcript_full.jsonl", recs)
     _write(logdir / "chunks" / "transcript" / "00000001.jsonl", recs)
     _write(logdir / "chunks" / "transcript_full" / "00000001.jsonl", recs)
-    _write(root / conv_id / ".system_generated" / "swarm" / "board.jsonl", [{"seq": 1, "text": "hi"}])
+    _write(
+        root / conv_id / ".system_generated" / "swarm" / "board.jsonl",
+        [{"seq": 1, "text": "hi"}],
+    )
     return _write(logdir / "transcript.jsonl", recs)
 
 
@@ -331,14 +337,17 @@ def _awsh(root: Path, sid: str = "awsh0001") -> Path:
         root / sid / "events.jsonl",
         [
             {"kind": "session.starting", "seq": 1, "session_id": sid, "ts": 1795671782.0,
-             "text": "Google Antigravity", "data": {"harness": "antigravity", "model_binding": "deepseek-v4"}},
-            {"kind": "session.ready", "seq": 2, "session_id": sid, "ts": 1795671783.0, "text": "idle", "data": {}},
+             "text": "Google Antigravity",
+             "data": {"harness": "antigravity", "model_binding": "deepseek-v4"}},
+            {"kind": "session.ready", "seq": 2, "session_id": sid, "ts": 1795671783.0,
+             "text": "idle", "data": {}},
             {"kind": "turn.started", "seq": 3, "session_id": sid, "ts": 1795671784.0,
              "text": "check fleet health", "data": {}},
             {"kind": "tool.use", "seq": 4, "session_id": sid, "ts": 1795671785.0,
              "tool": "bash", "tool_use_id": "t1", "data": {"input": {"command": "pytest -q"}}},
             {"kind": "tool.result", "seq": 5, "session_id": sid, "ts": 1795671786.0,
-             "tool": "bash", "tool_use_id": "t1", "text": "ok", "data": {"is_error": False, "exit_code": 0}},
+             "tool": "bash", "tool_use_id": "t1", "text": "ok",
+             "data": {"is_error": False, "exit_code": 0}},
             {"kind": "turn.completed", "seq": 6, "session_id": sid, "ts": 1795671787.0,
              "text": "Fleet is green.", "data": {"is_error": False, "exit_code": 0}},
             {"kind": "turn.started", "seq": 7, "session_id": sid, "ts": 1795671788.0,
@@ -347,7 +356,9 @@ def _awsh(root: Path, sid: str = "awsh0001") -> Path:
     )
 
 
-def test_antigravity_session_mines_fifo_tools_retry_correction_and_skips_full_dup(tmp_path: Path) -> None:
+def test_antigravity_session_mines_fifo_tools_retry_correction_and_skips_full_dup(
+    tmp_path: Path,
+) -> None:
     root = tmp_path / "brain"
     _antigravity(root)
     out = tmp_path / "out"
@@ -383,4 +394,39 @@ def test_awsh_session_mines_tools_correction_and_harness(tmp_path: Path) -> None
     assert cost["harness"] == "awsh"
     assert cost["session_id"] == "awsh0001"
     assert cost["models"] == {"deepseek-v4": 2}
+
+
+def test_store_is_private_dir_rejects_world_readable_modes(tmp_path: Path) -> None:
+    import os
+
+    from awmine.store import Store
+
+    if os.name == "nt":
+        return
+    d = tmp_path / "priv"
+    d.mkdir()
+    st = Store(d)
+    os.chmod(d, 0o755)
+    assert st.is_private_dir() is False
+    os.chmod(d, 0o700)
+    assert st.is_private_dir() is True
+
+
+def test_post_teach_refuses_non_http_scheme() -> None:
+    from awmine.cli import post_teach
+
+    row = {"fork": "awmine.tool_outcome", "state": {}, "answer": "no", "reward": 1.0}
+    assert post_teach("file:///etc/passwd", "", row) is None
+
+
+def test_cli_run_applies_cli_deny_to_last_run_receipt(tmp_path: Path) -> None:
+    from awmine.cli import main
+
+    root = tmp_path / "secretcorp-proj"
+    _awsh(root)
+    out = tmp_path / "out"
+    rc = main(["run", "--roots", str(root), "--out", str(out), "--deny", "secretcorp", "--quiet"])
+    assert rc == 0
+    receipt = (out / "last_run.json").read_text(encoding="utf-8")
+    assert "secretcorp" not in receipt.lower()
 

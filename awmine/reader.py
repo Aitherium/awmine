@@ -318,8 +318,8 @@ class Found:
 
     @property
     def session_id(self) -> str:
-        # Antigravity writes <conv_id>/.system_generated/logs/transcript.jsonl and
-        # awsh writes <session_id>/events.jsonl — use the session directory name, not "transcript"/"events".
+        # Antigravity writes <conv_id>/.system_generated/logs/transcript.jsonl and awsh
+        # writes <session_id>/events.jsonl — use the session directory name, not the filename.
         if self.path.name in ("transcript.jsonl", "transcript_full.jsonl", "events.jsonl"):
             return top_session_of(self.path, "subagent")
         return self.path.stem
@@ -343,13 +343,17 @@ def classify_path(path: Path) -> str:
     return "session"
 
 
+_GENERIC_TRANSCRIPTS = ("transcript.jsonl", "transcript_full.jsonl", "events.jsonl")
+_SKIP_PARENT_DIRS = ("subagents", "workflows", "logs", ".system_generated")
+
+
 def top_session_of(path: Path, kind: str) -> str:
     """The top-level session: a session's own stem, a subagent's parent session dir."""
-    if kind == "session" and path.name not in ("transcript.jsonl", "transcript_full.jsonl", "events.jsonl"):
+    if kind == "session" and path.name not in _GENERIC_TRANSCRIPTS:
         return path.stem
     for parent in path.parents:
         name = parent.name
-        if not name or name.lower() in ("subagents", "workflows", "logs", ".system_generated") or name.startswith("wf_"):
+        if not name or name.lower() in _SKIP_PARENT_DIRS or name.startswith("wf_"):
             continue
         return name
     return path.stem
@@ -372,7 +376,10 @@ def discover(roots: Iterable[Path]) -> List[Found]:
             # canonical logs/transcript.jsonl (falling back to logs/transcript_full.jsonl
             # only if the compact transcript is absent).
             if ".system_generated" in p.parts:
-                if p.parent.name != "logs" or p.name not in ("transcript.jsonl", "transcript_full.jsonl"):
+                if p.parent.name != "logs" or p.name not in (
+                    "transcript.jsonl",
+                    "transcript_full.jsonl",
+                ):
                     continue
                 if p.name == "transcript_full.jsonl" and (p.parent / "transcript.jsonl").is_file():
                     continue

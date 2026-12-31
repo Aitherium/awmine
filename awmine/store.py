@@ -61,7 +61,8 @@ def atomic_write_bytes(path: Path, data: bytes, mode: int = 0o600) -> None:
     # moved (measured: FileNotFoundError on manifest.json.tmp). A pid suffix makes
     # concurrent runs merely last-writer-wins instead of crashing each other.
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    with open(tmp, "wb") as fh:
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "wb") as fh:
         fh.write(data)
         fh.flush()
         os.fsync(fh.fileno())
@@ -281,7 +282,8 @@ class Store:
             return n, hits, per_row
         if not chunks:
             return 0, hits, per_row
-        with open(target, "ab") as fh:
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "ab") as fh:
             fh.write(b"".join(chunks))
             fh.flush()
             os.fsync(fh.fileno())
@@ -337,6 +339,9 @@ class Store:
 
     def is_private_dir(self) -> bool:
         try:
-            return bool(stat.S_IMODE(self.dir.stat().st_mode) & 0o700)
+            mode = stat.S_IMODE(self.dir.stat().st_mode)
+            if os.name == "nt":
+                return bool(mode & 0o700)
+            return (mode & 0o700) == 0o700 and (mode & 0o077) == 0
         except OSError:
             return False
